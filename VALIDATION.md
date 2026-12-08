@@ -7,7 +7,7 @@ Verified on 2026-12-07 using Windows Python 3.13.11 and WSL Ubuntu Python 3.12.3
 | Fresh Windows clone | `setup.py` installed dependencies, fetched pinned assets and initialized/stepped simulation |
 | CPU operation | PyTorch `2.7.1+cpu`; `torch.version.cuda` is `None` |
 | Windows automated checks | 9 tests passed, including reset, transforms, input mapping, blending, hold, limits, real bottom contact, force/jam status, missing models and chunk aggregation |
-| Linux state-only checks | 7 core/contact tests passed; `main.py --check` passed |
+| Linux state-only checks | 9 tests passed with CPU PyTorch 2.7.1+cpu; `main.py --check` passed |
 | Dependency consistency | `python -m pip check` passed on fresh Windows installation |
 | Physics preservation | 20 seeds × 20 steps matched original revision `08d2ae8`, including joint positions, constrained commands and status; maximum joint difference was zero |
 | Inference refactor compatibility | Original and refactored ACT/MLP outputs matched exactly with disposable test weights and checkpoint structures; these are not trained policies |
