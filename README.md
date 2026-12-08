@@ -83,3 +83,15 @@ Derived from [intent-preserving-teleop](https://github.com/matveho/intent-preser
 by Matvey Okoneshnikov, Dominik Vrbanek and Graeme Aniskowicz. Original Git history
 and contributor attribution are retained. Robot assets retain their upstream
 license files. See [ARCHITECTURE.md](ARCHITECTURE.md) for the control pipeline.
+
+If Ubuntu's Python lacks `venv` support and you cannot install system packages,
+use the official PyPA virtualenv zipapp, without administrator permissions:
+
+```bash
+curl -fL https://bootstrap.pypa.io/virtualenv.pyz -o virtualenv.pyz
+python3 virtualenv.pyz .venv
+source .venv/bin/activate
+python setup.py
+```
+
+See [VALIDATION.md](VALIDATION.md) for tested platforms and current limitations.

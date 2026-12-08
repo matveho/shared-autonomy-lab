@@ -6,3 +6,4 @@ assets/kinova_gen3/
 *.pth
 *.log
 .pytest_cache/
+virtualenv.pyz
