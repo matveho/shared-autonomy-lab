@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import os
 import xml.etree.ElementTree as ET
 from collections import deque
 from pathlib import Path
@@ -12,7 +11,7 @@ from typing import Any, Deque, Dict, List, Optional, Tuple
 import mujoco  # type: ignore
 import numpy as np
 
-from intent_preserving_teleop.schema import (
+from config import (
     DEFAULT_SIM_TIMESTEP,
     NUM_ARM_JOINTS,
     CartesianCommand,
@@ -20,22 +19,21 @@ from intent_preserving_teleop.schema import (
     EpisodeConfig,
     EpisodeStatus,
     Observation,
-    RobotBackend,
     StepResult,
 )
 
 # home pose with arm forward and tool down
 DEFAULT_HOME_QPOS = np.array([0.0, 0.35, 0.0, 1.55, 0.0, 1.24, 0.0], dtype=np.float64)
 
-# joint limits with continuous joints bounded to ±2π
+# joint limits with continuous joints bounded to Â±2Ï€
 KINOVA_JOINT_LIMITS = np.array(
     [
         [-2.0 * np.pi, 2.0 * np.pi],  # joint 1 continuous
-        [-2.24, 2.24],  # joint 2 ±128.9 degrees
+        [-2.24, 2.24],  # joint 2 Â±128.9 degrees
         [-2.0 * np.pi, 2.0 * np.pi],  # joint 3 continuous
-        [-2.57, 2.57],  # joint 4 ±147.8 degrees
+        [-2.57, 2.57],  # joint 4 Â±147.8 degrees
         [-2.0 * np.pi, 2.0 * np.pi],  # joint 5 continuous
-        [-2.09, 2.09],  # joint 6 ±120.3 degrees
+        [-2.09, 2.09],  # joint 6 Â±120.3 degrees
         [-2.0 * np.pi, 2.0 * np.pi],  # joint 7 continuous
     ],
     dtype=np.float64,
@@ -266,7 +264,7 @@ def build_peg_in_hole_xml(
     if not gen3_xml_path.exists():
         raise FileNotFoundError(
             f"Kinova Gen3 XML not found at {gen3_xml_path}. "
-            "Run `python scripts/setup_mujoco.py` first."
+            "Run `python setup.py` first."
         )
 
     tree = ET.parse(gen3_xml_path)
@@ -511,7 +509,7 @@ def build_peg_in_hole_xml(
     return ET.tostring(root, encoding="unicode")
 
 
-class KinovaPegInHoleEnv(RobotBackend):
+class Environment:
     """MuJoCo Kinova wall-insertion environment."""
 
     def __init__(
@@ -528,19 +526,7 @@ class KinovaPegInHoleEnv(RobotBackend):
         self._set_wall_placement(self.config.domain_randomization.wall_position)
 
         if kinova_dir is None:
-            # resolve model path independently of working directory
-            here = Path(__file__).resolve()
-            candidates = [
-                here.parents[2] / "assets" / "mujoco_menagerie" / "kinova_gen3",
-                here.parents[2] / "scripts" / "assets" / "mujoco_menagerie" / "kinova_gen3",
-                Path(
-                    os.environ.get(
-                        "PHANTOM_MUJOCO_ENV", Path.home() / "environments/phantom-mujoco"
-                    )
-                )
-                / "assets/mujoco_menagerie/kinova_gen3",
-            ]
-            kinova_dir = next((p for p in candidates if (p / "gen3.xml").exists()), candidates[0])
+            kinova_dir = Path(__file__).resolve().parent / "assets/kinova_gen3"
         self.kinova_dir = Path(kinova_dir)
         self.peg_radius = peg_radius
         self.peg_length = peg_length
@@ -871,7 +857,7 @@ class KinovaPegInHoleEnv(RobotBackend):
             self.hold()
             raise ValueError("Invalid Cartesian command")
 
-        if not command.clutch_engaged:
+        if not command.active:
             self.hold()
             return np.zeros(6, dtype=np.float64)
         elif command.mode == "delta_pose":
@@ -951,7 +937,7 @@ class KinovaPegInHoleEnv(RobotBackend):
         executed_twist = self._apply_control_constraints(command)
         q_dot = (
             self._solve_dls_ik_velocity(executed_twist)
-            if command.clutch_engaged
+            if command.active
             else np.zeros(NUM_ARM_JOINTS)
         )
 

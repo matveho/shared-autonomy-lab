@@ -5,7 +5,6 @@
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-PHASES = ("approach", "alignment", "contact", "insertion")
 
 
 # expose observation fields as a dictionary
@@ -32,19 +31,6 @@ def task_metrics(observation):
         tilt_error_rad=float(np.arccos(np.clip(-peg[:, 2] @ hole[:, 2], -1.0, 1.0))),
         force_n=float(o["total_contact_force_n"]),
     )
-
-
-# classify the insertion phase from depth alignment and contact
-def task_phase(observation):
-    o = flat_state(observation)
-    local = o["peg_to_hole_local"]
-    if local[2] > 0.002 and np.linalg.norm(local[:2]) < 0.005:
-        return "insertion"
-    if o["in_contact"]:
-        return "contact"
-    if local[2] < -0.025:
-        return "approach"
-    return "alignment"
 
 
 # encode pose motion and contact in the hole frame

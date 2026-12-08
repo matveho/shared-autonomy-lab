@@ -1,5 +1,4 @@
-numpy
-scipy
+numpy==2.2.6
+scipy==1.15.3
 mujoco==3.3.7
-pillow
-python-xlib; sys_platform == 'linux'
+glfw==2.9.0

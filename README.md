@@ -1,98 +1,85 @@
-# Intent-Preserving Learned Policy Arbitration for Contact-Rich Manipulation under Teleoperation
+# Shared Autonomy Lab
 
-CMPUT 312 final project by Matvey Okoneshnikov, Dominik Vrbanek, and Graeme Aniskowicz.
+A keyboard-controlled Kinova Gen3 peg-in-hole simulation for exploring robot
+control and learned assistance. Start with `main.py`, then modify `controller.py`
+and `shared_control.py`.
 
-## Overview
+## Install and launch
 
-We will build a PHANToM-controlled teleoperation and shared-autonomy system for peg-in-hole insertion with a simulated 6-DoF robot arm.
+Install Python 3.11–3.13 and Git, then:
 
-The operator will demonstrate the task through the PHANToM interface. We will record successful demonstrations, train a Behaviour Cloning policy with Action Chunking with Transformers (ACT), and use the learned policy to assist later operators during precise final alignment.
+```text
+git clone https://github.com/matveho/shared-autonomy-lab.git
+cd shared-autonomy-lab
+python -m venv .venv
+```
 
-The core comparison is direct teleoperation versus shared autonomy.
+Activate on Windows Command Prompt with `.venv\Scripts\activate.bat`, or on
+Linux/macOS with `source .venv/bin/activate`. In PowerShell you can use the
+interpreter directly without changing execution policy:
 
-## Motivation
+```powershell
+.\.venv\Scripts\python setup.py
+.\.venv\Scripts\python main.py
+```
 
-Contact-rich manipulation is difficult for both humans and autonomous robots.
+After activation on other terminals:
 
-- Pure teleoperation preserves human judgment but is sensitive to scaling, depth perception, and operator skill.
-- Pure autonomy can be precise and repeatable but may generalize poorly outside its training distribution.
-- Shared autonomy combines human intent with learned assistance.
+```text
+python setup.py
+python main.py
+```
 
-Peg insertion provides a simple task with tight tolerances, contact, friction, jamming, and uncertainty.
+Setup installs CPU PyTorch and downloads the original pinned Kinova model from
+[MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie).
+A desktop with OpenGL is needed for the window. A dedicated GPU is unnecessary.
 
-## System
+**Trained checkpoints are currently missing.** The keyboard baseline works;
+assistance requires the three original files described in [models/README.md](models/README.md).
+The program never substitutes untrained predictions.
 
-The PHANToM will provide 6-DoF operator input to a simulated 6-DoF robot arm in MuJoCo.
+## Controls
 
-The system will require:
+| Key | Effect |
+|---|---|
+| Enter | Start/resume |
+| Space | Hold all commanded motion |
+| R | Reset the same seed |
+| Esc | Stop and close |
+| B | Toggle assistance, when models are available |
+| C | Cycle diagonal, alignment, overview cameras |
+| W/S, A/D, E/Q | Positive/negative base X, Y, Z motion |
+| I/K, J/L, U/O | Positive/negative base X, Y, Z rotation |
 
-- coordinate-frame calibration
-- workspace scaling
-- clutching and filtering
-- joint and workspace limits
-- forward and inverse kinematics
-- bounded Cartesian motion
-- state-action demonstration logging
+Hold movement keys; release them to stop your input. With assistance enabled,
+zero human input can still produce policy motion: use Space for an explicit hold.
+Losing window focus also holds. A completed or failed attempt requires reset.
+Choose another task with `python main.py --seed 3`.
 
+## Repository map
 
-Human and policy commands will be combined through state-dependent arbitration:
+- `main.py`: observation → input → prediction → blending → physics → display.
+- `simulation.py`: task geometry, dynamics, inverse kinematics and motion limits.
+- `config.py`: settings, commands and observations.
+- `observations.py`: policy features and coordinate transformations.
+- `policy.py`: inference, action chunks, temporal aggregation and ensemble disagreement.
+- `controller.py`, `shared_control.py`: student input and arbitration edit points.
+- `interface.py`: single-window rendering and controls.
+- `models/`, `assets/`: trained policies and downloaded robot assets.
+- `tests/`: essential mathematical and simulation checks.
 
-[
-U_{cmd} = (1-\alpha(s))U_{user} + \alpha(s)U_{policy}
-]
+Run `python -m unittest discover -s tests -v` and `python main.py --check`.
+Use `--check --require-policy` to require actual CPU policy inference.
 
-During free-space motion, the operator retains control. Assistance increases during final alignment when learned corrections are useful.
+## Student investigation
 
-## Base Goals
+Adapt the interface so the operator chooses insertion depth while assistance
+handles alignment and orientation. Investigate approach, stopping, retraction,
+hold and reset. Compare the behaviour with this scalar-blending baseline.
 
-1. Build the simulated peg-in-hole task.
-2. Map PHANToM motion to safe Cartesian robot control.
-3. Complete peg insertion through direct teleoperation.
-4. Record at least 50 successful demonstrations.
-5. Train an ACT Behaviour Cloning policy.
-6. Implement shared autonomy for final alignment.
-7. Compare direct teleoperation and shared autonomy.
+## Attribution
 
-## Stretch Goals
-
-- Train a Diffusion Policy and compare against Behaviour Cloning.
-- Add haptic guidance or forbidden-region virtual fixtures.
-- Evaluate pure autonomy.
-- Transfer the system to a physical arm.
-- Test robustness under latency and unseen peg geometries.
-
-## Evaluation
-
-We will run at least 20 trials per control mode on randomized poses, including held-out configurations.
-
-Metrics include:
-
-- insertion success rate
-- completion time
-- final position error
-- collisions
-- robot path length
-- number of operator corrections
-
-## Potential Challenges
-
-- PHANToM calibration and coordinate mismatch
-- unstable contact simulation
-- insufficient demonstrations for generalization
-- learned assistance opposing operator intent
-
-## Mitigations
-
-- calibrate coordinate frames and enforce bounded motion
-- begin with forgiving insertion tolerances and validate MuJoCo contact behaviour
-- randomize training poses and collect additional demonstrations if needed
-- limit policy influence and preserve operator override
-
-We will not begin demonstration collection or learned control until teleoperation and simulation are stable.
-
-## Timeline
-
-**Week 1:** Research and setup  
-**Week 2:** Simulation, teleoperation, and demonstrations  
-**Week 3:** ACT training, GPU sweeps, and shared-control integration  
-**Week 4:** Comparative trials, analysis, and final demonstration
+Derived from [intent-preserving-teleop](https://github.com/matveho/intent-preserving-teleop)
+by Matvey Okoneshnikov, Dominik Vrbanek and Graeme Aniskowicz. Original Git history
+and contributor attribution are retained. Robot assets retain their upstream
+license files. See [ARCHITECTURE.md](ARCHITECTURE.md) for the control pipeline.

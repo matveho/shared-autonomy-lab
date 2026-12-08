@@ -1,6 +1,5 @@
-"""Train the deployed ACT/MLP wall ensemble and average overlapping action chunks."""
+"""Load the trained ACT/MLP ensemble and average overlapping action chunks."""
 
-import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -8,8 +7,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from .data import read_episode
-from .task_state import PHASES, encode_state, flat_state, rotation, task_phase
+from observations import encode_state, flat_state, rotation
 
 
 @dataclass
@@ -44,17 +42,6 @@ class ACT(nn.Module):
             self.mlp = nn.Sequential(*layers, nn.Linear(width, c.chunk_size * c.action_dim))
             return
         self.obs = nn.Linear(c.observation_dim, c.hidden_dim)
-        self.action = nn.Linear(c.action_dim, c.hidden_dim)
-        self.cls = nn.Parameter(torch.zeros(1, 1, c.hidden_dim))
-        # encode expert action chunks into a latent posterior
-        self.posterior = nn.TransformerEncoder(
-            nn.TransformerEncoderLayer(
-                c.hidden_dim, c.heads, 4 * c.hidden_dim, c.dropout, batch_first=True
-            ),
-            c.layers,
-            enable_nested_tensor=False,
-        )
-        self.latent_stats = nn.Linear(c.hidden_dim, 2 * c.latent_dim)
         self.latent = nn.Linear(c.latent_dim, c.hidden_dim)
         # condition the decoder on state and latent tokens
         self.context = nn.TransformerEncoder(
@@ -84,31 +71,13 @@ class ACT(nn.Module):
         self.register_buffer("positions", pe[None])
 
     # observation history -> action chunk and kl loss
-    def forward(self, observations, actions=None, valid=None):
+    def forward(self, observations):
         b = len(observations)
         if self.config.architecture == "mlp":
             return self.mlp(observations).reshape(b, self.config.chunk_size, self.config.action_dim), observations.new_zeros(())
         o = self.obs(observations)[:, None]
         kl = observations.new_zeros(())
-        if actions is not None:
-            # expert actions define the posterior during training
-            tokens = torch.cat([self.cls.expand(b, -1, -1), o, self.action(actions)], dim=1)
-            # keep state tokens and mask padded action tokens
-            padding = torch.cat(
-                [torch.zeros(b, 2, dtype=torch.bool, device=observations.device), ~valid], dim=1
-            )
-            encoded = self.posterior(
-                tokens + self.positions[:, : tokens.shape[1]], src_key_padding_mask=padding
-            )[:, 0]
-            mu, logvar = self.latent_stats(encoded).chunk(2, dim=-1)
-            logvar = logvar.clamp(-10, 10)
-            # sample the latent while retaining gradients through mu and logvar
-            z = mu + torch.exp(0.5 * logvar) * torch.randn_like(mu)
-            # kl divergence to the unit gaussian prior
-            kl = -0.5 * (1 + logvar - mu.square() - logvar.exp()).sum(-1).mean()
-        else:
-            # use the prior mean at inference
-            z = observations.new_zeros((b, self.config.latent_dim))
+        z = observations.new_zeros((b, self.config.latent_dim))
         memory = self.context(
             torch.cat([o, self.latent(z)[:, None]], dim=1) + self.positions[:, :2]
         )
@@ -116,119 +85,20 @@ class ACT(nn.Module):
         return prediction, kl
 
 
-# mean absolute error over valid action components
-def masked_l1(prediction, target, valid):
-    return ((prediction - target).abs() * valid[:, :, None]).sum() / (
-        valid.sum().clamp_min(1) * target.shape[-1]
-    )
-
-
-class EpisodeDataset:
-    # load episode states and executed twists for one split
-    def __init__(self, manifest, partition, chunk_size=20):
-        self.history_steps, self.history_stride = 4, 2
-        manifest = Path(manifest).resolve()
-        self.entries = json.loads(manifest.read_text())[partition]
-        self.episodes = []
-        for entry in self.entries:
-            path = manifest.parent / entry["path"]
-            meta, rows, _ = read_episode(path)
-            if meta["episode_params"]["insertion_layout"] != "horizontal":
-                raise ValueError(f"Expected wall demonstration: {path}")
-            active = np.array([r["clutch_engaged"] for r in rows], dtype=bool)
-            obs = np.array(
-                [encode_state(r["observation"]) for r in rows], dtype=np.float32
-            )
-            actions = np.array([r["executed_action"] for r in rows], dtype=np.float32)
-            # remove peg roll then express twists in the hole frame
-            for i, row in enumerate(rows):
-                axis = rotation(row["observation"]["peg_quat"])[:, 2]
-                actions[i, 3:] -= axis * (actions[i, 3:] @ axis)
-                frame = rotation(row["observation"]["hole_quat"])
-                actions[i, :3] = frame.T @ actions[i, :3]
-                actions[i, 3:] = frame.T @ actions[i, 3:]
-            phases = np.array([task_phase(r["observation"]) for r in rows])
-            # history stops at holds and episode boundaries
-            starts = np.zeros(len(rows), dtype=int)
-            for i in range(1, len(rows)):
-                starts[i] = (
-                    i
-                    if (
-                        not rows[i - 1]["clutch_engaged"]
-                        or rows[i]["command_source"] != rows[i - 1]["command_source"]
-                    )
-                    else starts[i - 1]
-                )
-            self.episodes.append((obs, actions, active, phases, starts))
-        # fixed physical scales shared by training and inference
-        self.stats = dict(observation_mean=[0.0] * 15,
-            observation_std=[0.05] * 3 + [1.0] * 3 + [0.10] * 3 + [1.0] * 3 + [1.0, 1.0, 40.0],
-            action_mean=[0.0] * 6, action_std=[0.05] * 3 + [0.2] * 3)
-        self.chunk_size = chunk_size
-        # sample only steps with the clutch engaged
-        self.indices = [np.flatnonzero(e[2]) for e in self.episodes]
-        self.cumulative = np.cumsum([len(indices) for indices in self.indices])
-        # keep separate episode pools within each task phase
-        self.phase_pools = {p: [] for p in PHASES}
-        offset = 0
-        for e, indices in zip(self.episodes, self.indices):
-            for phase in PHASES:
-                pool = np.flatnonzero(e[3][indices] == phase) + offset
-                if len(pool):
-                    self.phase_pools[phase].append(pool)
-            offset += len(indices)
-
-    # number of eligible control steps
-    def __len__(self):
-        return int(self.cumulative[-1])
-
-    # index -> (observation_history, action_chunk, valid_mask)
-    def __getitem__(self, index):
-        episode = int(np.searchsorted(self.cumulative, index, side="right"))
-        offset = index - (int(self.cumulative[episode - 1]) if episode else 0)
-        start = int(self.indices[episode][offset])
-        obs, act, active, _, starts = self.episodes[episode]
-        # reuse the segment start when history is short
-        history = np.maximum(
-            start - np.arange(self.history_steps - 1, -1, -1) * self.history_stride, starts[start]
-        )
-        o = (
-            (obs[history] - self.stats["observation_mean"]) / self.stats["observation_std"]
-        ).ravel()
-        stop = min(len(act), start + self.chunk_size)
-        target = np.zeros((self.chunk_size, 6), dtype=np.float32)
-        valid = np.zeros(self.chunk_size, dtype=bool)
-        target[: stop - start] = (act[start:stop] - self.stats["action_mean"]) / self.stats[
-            "action_std"
-        ]
-        # mask padding and stop targets at the first hold
-        valid[: stop - start] = np.logical_and.accumulate(active[start:stop])
-        return o.astype(np.float32), target, valid
-
-    # sample phases then episodes then control steps uniformly
-    def sample_indices(self, rng, count):
-        phases = [p for p in PHASES if self.phase_pools[p]]
-        result = []
-        for _ in range(count):
-            pools = self.phase_pools[phases[int(rng.integers(len(phases)))]]
-            pool = pools[int(rng.integers(len(pools)))]
-            result.append(pool[int(rng.integers(len(pool)))])
-        return np.asarray(result)
-
-    # indices -> stacked tensors on the training device
-    def batch(self, indices, device):
-        values = list(zip(*(self[int(i)] for i in indices)))
-        return tuple(torch.as_tensor(np.stack(value), device=device) for value in values)
-
-
 class ACTPolicy:
     # restore model and normalization from a project checkpoint
     def __init__(self, checkpoint, device="cpu", temporal_decay=0.1):
-        saved = torch.load(checkpoint, map_location="cpu", weights_only=False)
+        if not Path(checkpoint).is_file():
+            raise FileNotFoundError(f"Missing trained policy: {checkpoint}. See models/README.md.")
+        saved = torch.load(checkpoint, map_location="cpu", weights_only=True)
         self.config = ACTConfig(**saved["model_config"])
         self.stats = saved["normalization"]
         self.model = ACT(self.config).to(device)
-        self.model.load_state_dict(saved["model"])
+        # These checkpoint tensors belong only to the training posterior.
+        training_prefixes = ("action.", "posterior.", "latent_stats.")
+        weights = {k: v for k, v in saved["model"].items()
+                   if k != "cls" and not k.startswith(training_prefixes)}
+        self.model.load_state_dict(weights, strict=True)
         self.model.eval()
         self.device = device
         self.decay = temporal_decay
@@ -290,6 +160,9 @@ class ACTPolicy:
 class ACTEnsemble:
     # load independently trained policy members
     def __init__(self, checkpoints, device="cpu"):
+        if not checkpoints:
+            raise ValueError("At least one trained checkpoint is required")
+        torch.set_num_threads(4)
         self.members = [ACTPolicy(p, device) for p in checkpoints]
 
     # clear history for all members

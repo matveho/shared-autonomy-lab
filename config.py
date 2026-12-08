@@ -3,14 +3,12 @@
 
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, Literal, Optional, Tuple
 
 import numpy as np
 
-SCHEMA_VERSION = "1.2.0"
 BASE_FRAME = "base_link"
 NUM_ARM_JOINTS = 7  # kinova gen3 joints
 DEFAULT_CONTROL_HZ = 50.0
@@ -18,7 +16,7 @@ DEFAULT_SIM_TIMESTEP = 0.002
 
 
 class EpisodeStatus(str, Enum):
-    """Termination and progress states shared across sim, logging, and eval."""
+    """Simulation task status."""
 
     RUNNING = "running"
     SUCCESS = "success"
@@ -26,12 +24,11 @@ class EpisodeStatus(str, Enum):
     FAILURE_COLLISION = "failure_collision"
     FAILURE_OUT_OF_BOUNDS = "failure_out_of_bounds"
     FAILURE_JAMMED = "failure_jammed"
-    FAILURE_COMM_LOSS = "failure_comm_loss"
 
 
 @dataclass
 class ControlLimits:
-    """Physical and safety bounds matched between MuJoCo and physical Gen3."""
+    """Velocity, acceleration, workspace and contact target limits."""
 
     control_hz: float = DEFAULT_CONTROL_HZ
     max_linear_vel: float = 0.25  # m/s
@@ -81,8 +78,8 @@ class DomainRandomizationConfig:
     insertion_layout: str = "horizontal"
     # wall position
     wall_position: str = "right"  # left front right or back
-    hole_xy_range_m: Tuple[float, float] = (0.04, 0.04)  # ± nominal position
-    hole_yaw_range_rad: float = 0.25  # ± radians
+    hole_xy_range_m: Tuple[float, float] = (0.04, 0.04)  # Â± nominal position
+    hole_yaw_range_rad: float = 0.25  # Â± radians
     peg_start_xy_offset_m: Tuple[float, float] = (0.06, 0.06)
     peg_start_z_offset_m: Tuple[float, float] = (0.06, 0.12)
     friction_range: Tuple[float, float] = (0.25, 0.75)  # sliding friction
@@ -117,35 +114,12 @@ class EpisodeConfig:
 
 @dataclass
 class CartesianCommand:
-    """Bounded 6-DoF Cartesian control command in ``base_link`` frame.
-
-    Attributes
-    ----------
-    linear:
-        3D linear velocity [vx, vy, vz] in m/s (if mode == "twist") or
-        position increment [dx, dy, dz] in m (if mode == "delta_pose").
-    angular:
-        3D angular velocity [wx, wy, wz] in rad/s (if mode == "twist") or
-        axis-angle rotation increment [rx, ry, rz] in rad (if mode == "delta_pose").
-    mode:
-        "twist" (recommended for shared autonomy & Kortex Gen3) or "delta_pose".
-    clutch_engaged:
-        When False, command is treated as zero motion (hold current pose).
-    extend_workspace:
-        Optional PHANToM pen-button mode: when the operator reaches the physical
-        PHANToM boundary and presses the extension button, the controller keeps
-        applying bounded motion along the commanded direction.
-    timestamp:
-        Command creation time in monotonic seconds.
-    source:
-        Origin of the command ("human", "policy", "shared", or "script").
-    """
+    """Base-frame linear (m/s) and angular (rad/s) velocity; active=False holds."""
 
     linear: np.ndarray
     angular: np.ndarray
     mode: Literal["twist", "delta_pose"] = "twist"
-    clutch_engaged: bool = True
-    extend_workspace: bool = False
+    active: bool = True
     timestamp: float = 0.0
     source: Literal["human", "policy", "shared", "script"] = "script"
 
@@ -207,7 +181,7 @@ class Observation:
     contact: ContactState = field(default_factory=ContactState)
 
     def to_flat_dict(self) -> Dict[str, Any]:
-        """Serialize numeric fields for dataset logging (HDF5/NPZ/JSON)."""
+        """Expose numeric fields to policy preprocessing."""
         return {
             "timestamp": float(self.timestamp),
             "step_index": int(self.step_index),
@@ -246,25 +220,8 @@ class StepResult:
     info: Dict[str, Any] = field(default_factory=dict)
 
 
-class RobotBackend(ABC):
-    """Unified interface implemented by both MuJoCo sim and physical Gen3 Kortex."""
-
-    @abstractmethod
-    def reset(
-        self,
-        seed: Optional[int] = None,
-        config: Optional[EpisodeConfig] = None,
-    ) -> Observation:
-        """Reset episode deterministically from seed and return initial observation."""
-
-    @abstractmethod
-    def step(self, command: CartesianCommand) -> StepResult:
-        """Execute one bounded 6-DoF Cartesian control step."""
-
-    @abstractmethod
-    def get_observation(self) -> Observation:
-        """Read current synchronized observation without advancing physics."""
-
-    @abstractmethod
-    def close(self) -> None:
-        """Release simulation or hardware resources cleanly."""
+# Paths are relative to this project, independent of the launch directory.
+from pathlib import Path
+ROOT = Path(__file__).resolve().parent
+MODEL_NAMES = ("wall-projected-act.pt", "wall-projected-mlp.pt", "wall-projected-mlp-seed1.pt")
+MODEL_PATHS = tuple(ROOT / "models" / name for name in MODEL_NAMES)
