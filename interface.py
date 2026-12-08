@@ -22,6 +22,7 @@ class Interface:
         self.camera_index = 0
         self.scroll_delta = 0.0
         self.message = "Enter: start | Space: hold"
+        self.input_help = "W/S X | A/D Y | E/Q Z | I/K roll | J/L pitch | U/O yaw"
         glfw.set_key_callback(self.window, self.on_key)
         glfw.set_window_focus_callback(self.window, self.on_focus)
         glfw.set_scroll_callback(self.window, self.on_scroll)
@@ -59,12 +60,14 @@ class Interface:
         elif key == glfw.KEY_SPACE:
             self.active = False
             self.keys.clear()
+            self.scroll_delta = 0.0
         elif key == glfw.KEY_ENTER:
             self.active = True
         elif key == glfw.KEY_R:
             self.reset_requested = True
             self.active = False
             self.keys.clear()
+            self.scroll_delta = 0.0
         elif key == glfw.KEY_B and self.policy_available:
             self.assistance = not self.assistance
         elif key == glfw.KEY_C:
@@ -99,7 +102,7 @@ class Interface:
             fmt(command), "unavailable" if uncertainty is None else f"{uncertainty:.3f}"))
         mujoco.mjr_overlay(mujoco.mjtFont.mjFONT_NORMAL, mujoco.mjtGridPos.mjGRID_TOPLEFT,
                            viewport, labels, values, self.context)
-        controls = "Enter start | Space hold | R reset | B assist | C camera | Esc quit\nW/S X | A/D Y | E/Q Z | I/K roll | J/L pitch | U/O yaw\n" + self.message
+        controls = "Enter start | Space hold | R reset | B assist | C camera | Esc quit\n" + self.input_help + "\n" + self.message
         mujoco.mjr_overlay(mujoco.mjtFont.mjFONT_NORMAL, mujoco.mjtGridPos.mjGRID_BOTTOMLEFT,
                            viewport, controls, "", self.context)
         glfw.swap_buffers(self.window)
