@@ -47,7 +47,7 @@ a null-space posture term pulls toward the original home posture. Joint position
 and velocity limits, Cartesian speed and acceleration limits, workspace bounds,
 and bounded servo target errors constrain the command before physics advances.
 Contact force, jamming, bounds and bottom contact determine task status. A hold
-clears queued and filtered commands and anchors the joint target to the current
+clears the previous command and anchors the joint target to the current
 pose; the UI pauses physics during hold. This is a simulation control, not a
 physical emergency-stop guarantee.
 

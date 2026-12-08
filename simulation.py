@@ -4,9 +4,8 @@
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
-from collections import deque
 from pathlib import Path
-from typing import Any, Deque, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import mujoco  # type: ignore
 import numpy as np
@@ -45,31 +44,8 @@ SIDE_HOLE_NOMINAL_POS = (0.50, -0.28, 0.20)
 SIDE_HOLE_BASE_QUAT = (float(np.sqrt(0.5)), -float(np.sqrt(0.5)), 0.0, 0.0)
 SIDE_WALL_HALF_EXTENTS = (0.16, SIDE_WALL_THICKNESS_HALF, 0.15)
 
-# wall positions relative to robot facing (+x)
-# left (+y) right (-y) front (-x) back (+x)
-# local (+z) points away from the wall
-WALL_PLACEMENTS = {
-    "left": {
-        "pos": (0.52, 0.30, 0.20),
-        "quat": (float(np.sqrt(0.5)), float(np.sqrt(0.5)), 0.0, 0.0),
-        "half_extents": (0.16, SIDE_WALL_THICKNESS_HALF, 0.15),
-    },
-    "front": {
-        "pos": (0.30, 0.0, 0.20),
-        "quat": (float(np.sqrt(0.5)), 0.0, float(np.sqrt(0.5)), 0.0),
-        "half_extents": (SIDE_WALL_THICKNESS_HALF, 0.16, 0.15),
-    },
-    "back": {
-        "pos": (0.76, 0.0, 0.20),
-        "quat": (float(np.sqrt(0.5)), 0.0, -float(np.sqrt(0.5)), 0.0),
-        "half_extents": (SIDE_WALL_THICKNESS_HALF, 0.16, 0.15),
-    },
-    "right": {
-        "pos": (0.50, -0.28, 0.20),
-        "quat": (float(np.sqrt(0.5)), -float(np.sqrt(0.5)), 0.0, 0.0),
-        "half_extents": (0.16, SIDE_WALL_THICKNESS_HALF, 0.15),
-    },
-}
+WALL_PLACEMENTS = {"right": {"pos": SIDE_HOLE_NOMINAL_POS,
+    "quat": SIDE_HOLE_BASE_QUAT, "half_extents": SIDE_WALL_HALF_EXTENTS}}
 
 def _quat_to_rotmat(quat_wxyz: np.ndarray) -> np.ndarray:
     """Convert unit quaternion [w, x, y, z] to 3x3 rotation matrix."""
@@ -118,7 +94,7 @@ def _detect_flange_transform(tool_body: ET.Element) -> Tuple[str, float]:
     The site's own ``quat`` is deliberately ignored: applying it to the peg
     mount *and* flipping the peg along Z can double-flip the peg so it points
     back into the wrist. Instead the peg axis is built explicitly in
-    ``build_peg_in_hole_xml`` and verified in ``_build_model``.
+    ``build_peg_in_hole_xml`` to preserve the original outward peg axis.
     """
     for site in tool_body.findall("site"):
         pos_str = site.get("pos", "0 0 -0.0615")
@@ -641,11 +617,7 @@ class Environment:
         self._peak_contact_force = 0.0
         self._interval_obstacle_contact = False
         self._interval_bottom_contact = False
-        self._noise_step = -1
-        self._sensor_noise = (np.zeros(NUM_ARM_JOINTS), np.zeros(3))
         self._prev_twist = np.zeros(6, dtype=np.float64)
-        self._filtered_twist = np.zeros(6, dtype=np.float64)
-        self._cmd_queue: Deque[np.ndarray] = deque()
         self._q_target = DEFAULT_HOME_QPOS.copy()
         self.episode_params: Dict[str, Any] = {}
 
@@ -769,14 +741,6 @@ class Environment:
                 f"Unreachable reset for seed {active_seed}: {start_error * 1000:.1f} mm error"
             )
 
-        lat_lo, lat_hi = dr.latency_steps_range
-        latency_steps = (
-            int(self._rng.integers(lat_lo, lat_hi + 1))
-            if dr.enabled
-            else self.config.control_limits.latency_steps
-        )
-        self._cmd_queue = deque([np.zeros(6, dtype=np.float64)] * latency_steps)
-
         self.episode_params = {
             "seed": active_seed,
             "active_hole": choice,
@@ -787,12 +751,10 @@ class Environment:
             "start_target_pos": start_target.tolist(),
             "start_axis": start_axis.tolist(),
             "reset_error_m": start_error,
-            "profile": dr.profile,
             "hole_quat": hole_quat.tolist(),
             "sensor_realism": vars(self.config.sensor_realism).copy(),
             "friction": friction,
             "clearance_m": clearance_m,
-            "latency_steps": latency_steps,
             "light_pos": light_pos.tolist(),
             "light_diffuse": light_diffuse.tolist(),
         }
@@ -850,38 +812,13 @@ class Environment:
         limits = self.config.control_limits
         dt = limits.control_dt
 
-        if (
-            command.mode not in ("twist", "delta_pose")
-            or not np.isfinite(command.as_vector()).all()
-        ):
+        if not np.isfinite(command.as_vector()).all():
             self.hold()
             raise ValueError("Invalid Cartesian command")
-
         if not command.active:
             self.hold()
             return np.zeros(6, dtype=np.float64)
-        elif command.mode == "delta_pose":
-            raw_twist = command.as_vector() / dt
-        else:
-            raw_twist = command.as_vector().copy()
-
-        if limits.deadband_linear > 0.0 and np.linalg.norm(raw_twist[:3]) < limits.deadband_linear:
-            raw_twist[:3] = 0.0
-        if (
-            limits.deadband_angular > 0.0
-            and np.linalg.norm(raw_twist[3:]) < limits.deadband_angular
-        ):
-            raw_twist[3:] = 0.0
-
-        if len(self._cmd_queue) > 0:
-            self._cmd_queue.append(raw_twist)
-            delayed_twist = self._cmd_queue.popleft()
-        else:
-            delayed_twist = raw_twist
-
-        alpha = float(np.clip(limits.lpf_alpha, 0.01, 1.0))
-        self._filtered_twist = alpha * delayed_twist + (1.0 - alpha) * self._filtered_twist
-        twist = self._filtered_twist.copy()
+        twist = command.as_vector().copy()
 
         lin_norm = float(np.linalg.norm(twist[:3]))
         if lin_norm > limits.max_linear_vel:
@@ -1064,21 +1001,10 @@ class Environment:
         sr = self.config.sensor_realism
         q_out = joint_pos.copy()
         p_out = ee_pos.copy()
-        if self._noise_step != self._step_index:
-            rng = np.random.default_rng(
-                np.random.SeedSequence([self.config.seed, self._step_index, 9301])
-            )
-            self._sensor_noise = (rng.normal(size=q_out.shape), rng.normal(size=p_out.shape))
-            self._noise_step = self._step_index
-
-        if sr.joint_pos_noise_std_rad > 0.0:
-            q_out += self._sensor_noise[0] * sr.joint_pos_noise_std_rad
         if sr.encoder_quantization_rad is not None and sr.encoder_quantization_rad > 0.0:
             step = sr.encoder_quantization_rad
             q_out = np.round(q_out / step) * step
 
-        if sr.ee_pos_noise_std_m > 0.0:
-            p_out += self._sensor_noise[1] * sr.ee_pos_noise_std_m
         if sr.cartesian_round_decimals is not None:
             p_out = np.round(p_out, sr.cartesian_round_decimals)
 
@@ -1178,8 +1104,6 @@ class Environment:
         self._q_target = self.data.qpos[self.qpos_ids].copy()
         self.data.ctrl[self.actuator_ids] = self._q_target
         self._prev_twist[:] = 0
-        self._filtered_twist[:] = 0
-        self._cmd_queue = deque(np.zeros(6) for _ in self._cmd_queue)
 
     def close(self) -> None:
         pass

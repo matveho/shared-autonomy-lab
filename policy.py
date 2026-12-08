@@ -60,7 +60,7 @@ class ACT(nn.Module):
         self.output = nn.Linear(c.hidden_dim, c.action_dim)
         # one learned query per future control step
         self.queries = nn.Parameter(torch.randn(1, c.chunk_size, c.hidden_dim) * 0.02)
-        # sinusoidal positions for posterior and context tokens
+        # checkpoint-compatible positions for context tokens
         positions = torch.arange(c.chunk_size + 2)[:, None]
         frequencies = torch.exp(
             torch.arange(0, c.hidden_dim, 2) * (-np.log(10000.0) / c.hidden_dim)
@@ -70,19 +70,18 @@ class ACT(nn.Module):
         pe[:, 1::2] = torch.cos(positions * frequencies[: pe[:, 1::2].shape[1]])
         self.register_buffer("positions", pe[None])
 
-    # observation history -> action chunk and kl loss
+    # observation history -> action chunk
     def forward(self, observations):
         b = len(observations)
         if self.config.architecture == "mlp":
-            return self.mlp(observations).reshape(b, self.config.chunk_size, self.config.action_dim), observations.new_zeros(())
+            return self.mlp(observations).reshape(b, self.config.chunk_size, self.config.action_dim)
         o = self.obs(observations)[:, None]
-        kl = observations.new_zeros(())
         z = observations.new_zeros((b, self.config.latent_dim))
         memory = self.context(
             torch.cat([o, self.latent(z)[:, None]], dim=1) + self.positions[:, :2]
         )
         prediction = self.output(self.decoder(self.queries.expand(b, -1, -1), memory))
-        return prediction, kl
+        return prediction
 
 
 class ACTPolicy:
@@ -133,7 +132,7 @@ class ACTPolicy:
             (np.asarray(self.states)[indices] - self.stats["observation_mean"])
             / self.stats["observation_std"]
         ).ravel()
-        prediction, _ = self.model(
+        prediction = self.model(
             torch.as_tensor(o, dtype=torch.float32, device=self.device)[None]
         )
         # undo normalization and rotate twists back into the base frame

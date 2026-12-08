@@ -38,6 +38,7 @@ def main():
     from interface import Interface
     interface = Interface(environment)
     interface.message = message
+    interface.policy_available = policy is not None
     shared = SharedControl()
     status, finished = 'ready', False
     dt = environment.config.control_limits.control_dt

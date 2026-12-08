@@ -42,12 +42,6 @@ class ControlLimits:
     # workspace bounds in robot base frame
     workspace_min: Tuple[float, float, float] = (0.20, -0.40, 0.02)
     workspace_max: Tuple[float, float, float] = (0.75, 0.40, 0.65)
-    # command delay and filtering
-    latency_steps: int = 0  # delay in control steps
-    lpf_alpha: float = 1.0  # 1 = no filtering
-    deadband_linear: float = 0.0  # m/s
-    deadband_angular: float = 0.0  # rad/s
-
     @property
     def control_dt(self) -> float:
         return 1.0 / self.control_hz
@@ -55,37 +49,26 @@ class ControlLimits:
 
 @dataclass
 class SensorRealismConfig:
-    """Configurable sensor quantization and noise for sim-to-real fidelity.
-
-    Real Kinova Gen3 actuators report finite-resolution joint encoder positions
-    rather than exact float64 simulation states. Enabling quantization and
-    small observation noise prevents policies from overfitting to perfect
-    simulator coordinates.
-    """
+    """Observation rounding retained from the pretrained policy environment."""
 
     # 14 bit encoder resolution
     encoder_quantization_rad: Optional[float] = 2.0 * np.pi / (2**14)
     cartesian_round_decimals: Optional[int] = 4  # 0.1 mm resolution
-    joint_pos_noise_std_rad: float = 0.0
-    ee_pos_noise_std_m: float = 0.0
 
 
 @dataclass
 class DomainRandomizationConfig:
-    """Per-episode randomization bounds (logged per episode for reproducibility)."""
+    """Seeded task variation bounds."""
 
     enabled: bool = True
-    insertion_layout: str = "horizontal"
     # wall position
-    wall_position: str = "right"  # left front right or back
-    hole_xy_range_m: Tuple[float, float] = (0.04, 0.04)  # Â± nominal position
-    hole_yaw_range_rad: float = 0.25  # Â± radians
+    wall_position: str = "right" 
+    hole_xy_range_m: Tuple[float, float] = (0.04, 0.04)  # +/- nominal position
+    hole_yaw_range_rad: float = 0.25  # +/- radians
     peg_start_xy_offset_m: Tuple[float, float] = (0.06, 0.06)
     peg_start_z_offset_m: Tuple[float, float] = (0.06, 0.12)
     friction_range: Tuple[float, float] = (0.25, 0.75)  # sliding friction
     clearance_mm_range: Tuple[float, float] = (3.0, 3.0)  # clearance in mm
-    latency_steps_range: Tuple[int, int] = (0, 0)
-    profile: str = "custom"
     peg_start_tilt_rad: float = 0.0
 
 
@@ -118,7 +101,6 @@ class CartesianCommand:
 
     linear: np.ndarray
     angular: np.ndarray
-    mode: Literal["twist", "delta_pose"] = "twist"
     active: bool = True
     timestamp: float = 0.0
     source: Literal["human", "policy", "shared", "script"] = "script"

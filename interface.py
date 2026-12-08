@@ -17,6 +17,7 @@ class Interface:
         self.keys = set()
         self.active = False
         self.assistance = False
+        self.policy_available = False
         self.reset_requested = False
         self.camera_index = 0
         self.scroll_delta = 0.0
@@ -64,7 +65,7 @@ class Interface:
             self.reset_requested = True
             self.active = False
             self.keys.clear()
-        elif key == glfw.KEY_B:
+        elif key == glfw.KEY_B and self.policy_available:
             self.assistance = not self.assistance
         elif key == glfw.KEY_C:
             self.camera_index = (self.camera_index + 1) % 3
