@@ -44,9 +44,6 @@ SIDE_HOLE_NOMINAL_POS = (0.50, -0.28, 0.20)
 SIDE_HOLE_BASE_QUAT = (float(np.sqrt(0.5)), -float(np.sqrt(0.5)), 0.0, 0.0)
 SIDE_WALL_HALF_EXTENTS = (0.16, SIDE_WALL_THICKNESS_HALF, 0.15)
 
-WALL_PLACEMENTS = {"right": {"pos": SIDE_HOLE_NOMINAL_POS,
-    "quat": SIDE_HOLE_BASE_QUAT, "half_extents": SIDE_WALL_HALF_EXTENTS}}
-
 def _quat_to_rotmat(quat_wxyz: np.ndarray) -> np.ndarray:
     """Convert unit quaternion [w, x, y, z] to 3x3 rotation matrix."""
     w, x, y, z = quat_wxyz
@@ -499,7 +496,8 @@ class Environment:
         nullspace_gain: float = 0.5,
     ) -> None:
         self.config = config or EpisodeConfig()
-        self._set_wall_placement(self.config.domain_randomization.wall_position)
+        self._wall_params = {"pos": SIDE_HOLE_NOMINAL_POS, "quat": SIDE_HOLE_BASE_QUAT,
+                             "half_extents": SIDE_WALL_HALF_EXTENTS}
 
         if kinova_dir is None:
             kinova_dir = Path(__file__).resolve().parent / "assets/kinova_gen3"
@@ -601,10 +599,6 @@ class Environment:
         self._jacr = np.zeros((3, self.model.nv), dtype=np.float64)
 
 
-    def _set_wall_placement(self, placement: str) -> None:
-        self.wall_placement = placement
-        self._wall_params = WALL_PLACEMENTS[placement]
-
     def _select_hole(self, key: str) -> None:
         self.active_hole = key
         self.hole_body_id = self._holes[key]["body_id"]
@@ -647,11 +641,6 @@ class Environment:
         """Reset the wall task using a reproducible seed."""
         if config is not None:
             self.config = config
-            placement = config.domain_randomization.wall_position
-            if placement != self.wall_placement:
-                self._set_wall_placement(placement)
-                self._nominal_side_hole_pos = np.array(self._wall_params["pos"], dtype=np.float64)
-                self._build_model(self.config.domain_randomization.clearance_mm_range[0] / 1000.0)
         active_seed = self.config.seed if seed is None else seed
         self.config.seed = int(active_seed)
         self._rng = np.random.default_rng(active_seed)
@@ -745,7 +734,7 @@ class Environment:
             "seed": active_seed,
             "active_hole": choice,
             "insertion_layout": "horizontal",
-            "wall_position": self.wall_placement,
+            "wall_position": "right",
             "hole_pos": hole_pos.tolist(),
             "hole_yaw_rad": hole_yaw,
             "start_target_pos": start_target.tolist(),

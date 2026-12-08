@@ -18,21 +18,6 @@ def rotation(quaternion):
     return Rotation.from_quat(q[[1, 2, 3, 0]]).as_matrix()
 
 
-# measure peg alignment depth and contact force
-def task_metrics(observation):
-    o = flat_state(observation)
-    hole, peg = rotation(o["hole_quat"]), rotation(o["peg_quat"])
-    local = np.asarray(o["peg_to_hole_local"])
-    return dict(
-        lateral_error_m=float(np.linalg.norm(local[:2])),
-        offset_x_m=float(local[0]),
-        offset_y_m=float(local[1]),
-        insertion_depth_m=float(local[2]),
-        tilt_error_rad=float(np.arccos(np.clip(-peg[:, 2] @ hole[:, 2], -1.0, 1.0))),
-        force_n=float(o["total_contact_force_n"]),
-    )
-
-
 # encode pose motion and contact in the hole frame
 def encode_state(observation):
     o = flat_state(observation)

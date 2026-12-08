@@ -9,7 +9,6 @@ from typing import Any, Dict, Literal, Optional, Tuple
 
 import numpy as np
 
-BASE_FRAME = "base_link"
 NUM_ARM_JOINTS = 7  # kinova gen3 joints
 DEFAULT_CONTROL_HZ = 50.0
 DEFAULT_SIM_TIMESTEP = 0.002
@@ -61,8 +60,6 @@ class DomainRandomizationConfig:
     """Seeded task variation bounds."""
 
     enabled: bool = True
-    # wall position
-    wall_position: str = "right"
     hole_xy_range_m: Tuple[float, float] = (0.04, 0.04)  # +/- nominal position
     hole_yaw_range_rad: float = 0.25  # +/- radians
     peg_start_xy_offset_m: Tuple[float, float] = (0.06, 0.06)
