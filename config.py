@@ -62,7 +62,7 @@ class DomainRandomizationConfig:
 
     enabled: bool = True
     # wall position
-    wall_position: str = "right" 
+    wall_position: str = "right"
     hole_xy_range_m: Tuple[float, float] = (0.04, 0.04)  # +/- nominal position
     hole_yaw_range_rad: float = 0.25  # +/- radians
     peg_start_xy_offset_m: Tuple[float, float] = (0.06, 0.06)
