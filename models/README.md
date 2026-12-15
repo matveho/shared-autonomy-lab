@@ -1,16 +1,9 @@
-# Trained policies
+# Trained checkpoints
 
-Original checkpoints are not in Git and have not been recovered. Keyboard control
-works; assistance is unavailable until the original files are placed here:
+The three original wall-projected checkpoints are recovered locally and verified
+against `checksums.json`. `python setup.py` restores missing weights and robot assets
+from the checksum-verified recovery archive. All inference runs on CPU.
 
-- wall-projected-act.pt
-- wall-projected-mlp.pt
-- wall-projected-mlp-seed1.pt
-
-Run `python main.py --check --require-policy` to verify CPU inference.
-Do not rename unrelated models. The loader preserves normalization, observation
-history, hole-frame transforms and peg-roll removal. Training-only posterior
-tensors are excluded when loading ACT weights.
-
-Automatic downloads require the actual files and verified redistribution
-permissions. No policies were retrained or substituted.
+The developer confirmed permission to redistribute these three checkpoints to
+students and include them in the classroom repository on 2026-12-14. The narrow
+ignore exceptions cover only these files. See `provenance.json`.

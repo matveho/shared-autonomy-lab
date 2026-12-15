@@ -24,7 +24,7 @@ from config import (
 # home pose with arm forward and tool down
 DEFAULT_HOME_QPOS = np.array([0.0, 0.35, 0.0, 1.55, 0.0, 1.24, 0.0], dtype=np.float64)
 
-# joint limits with continuous joints bounded to Â±2Ï€
+# joint limits with continuous joints bounded
 KINOVA_JOINT_LIMITS = np.array(
     [
         [-2.0 * np.pi, 2.0 * np.pi],  # joint 1 continuous

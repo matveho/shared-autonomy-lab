@@ -1,0 +1,7 @@
+{
+  "source": "https://github.com/matveho/intent-preserving-teleop/tree/recovery-v1/recovery",
+  "archive_sha256": "6cc40f2d9a13d553547981b05df3dcbd665587466e686db9b328d6724f42141a",
+  "weights_redistribution": "Developer confirmed permission to redistribute all three checkpoints to students and include them in the classroom repository.",
+  "asset_license": "assets/kinova_gen3/LICENSE",
+  "permission_confirmed_on": "2026-12-14"
+}

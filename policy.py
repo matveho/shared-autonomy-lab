@@ -89,7 +89,8 @@ class ACTPolicy:
     def __init__(self, checkpoint, device="cpu", temporal_decay=0.1):
         if not Path(checkpoint).is_file():
             raise FileNotFoundError(f"Missing trained policy: {checkpoint}. See models/README.md.")
-        saved = torch.load(checkpoint, map_location="cpu", weights_only=True)
+        with torch.serialization.safe_globals([torch.torch_version.TorchVersion]):
+            saved = torch.load(checkpoint, map_location="cpu", weights_only=True)
         self.config = ACTConfig(**saved["model_config"])
         self.stats = saved["normalization"]
         self.model = ACT(self.config).to(device)

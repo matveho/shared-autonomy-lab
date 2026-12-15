@@ -1,4 +1,7 @@
 """Run the classroom simulation. Read this loop first."""
+from runtime import ensure_environment
+ensure_environment()
+
 import argparse
 import time
 import numpy as np
@@ -39,6 +42,7 @@ def main():
     interface = Interface(environment)
     interface.message = message
     interface.policy_available = policy is not None
+    interface.assistance = policy is not None
     shared = SharedControl()
     status, finished = 'ready', False
     dt = environment.config.control_limits.control_dt
@@ -69,7 +73,15 @@ def main():
                     interface.message = 'Policy stopped: ' + str(error)
             elif policy:
                 policy.reset()
-            command = shared.combine_actions(human_action, policy_action, dt)
+            shared.weight = interface.requested_alpha
+            shared.override_enabled = interface.override_enabled
+            shared.mode = interface.mode
+            try:
+                command = shared.combine_actions(human_action, policy_action, dt, observation)
+            except (ValueError, TypeError) as error:
+                interface.active = False
+                interface.message = "Control stopped: " + str(error)
+                command = get_action(set(), False)
             if command.active:
                 result = environment.step(command)
                 observation, status, finished = result.observation, result.status.value, result.done
@@ -80,7 +92,7 @@ def main():
                 environment.hold()
                 status = status if finished else 'hold'
             interface.update(environment, observation, human_action.as_vector(), policy_action,
-                             command.as_vector(), uncertainty, status)
+                             command.as_vector(), uncertainty, status, shared.telemetry)
             time.sleep(max(0, dt - (time.monotonic() - started)))
     finally:
         environment.hold()

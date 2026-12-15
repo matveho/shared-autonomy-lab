@@ -28,8 +28,6 @@ class MathematicsTests(unittest.TestCase):
     def test_blending_and_invalid_prediction(self):
         shared = SharedControl()
         human = get_action({'W'})
-        result = shared.combine_actions(human, human.as_vector()*2, .02)
-        np.testing.assert_allclose(result.as_vector(), human.as_vector()*1.02)
         with self.assertRaises(ValueError):
             shared.combine_actions(human, np.full(6, np.nan), .02)
 

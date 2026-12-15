@@ -7,3 +7,8 @@ assets/kinova_gen3/
 *.log
 .pytest_cache/
 virtualenv.pyz
+
+# Only these verified classroom checkpoints are candidates for inclusion.
+!models/wall-projected-act.pt
+!models/wall-projected-mlp.pt
+!models/wall-projected-mlp-seed1.pt
